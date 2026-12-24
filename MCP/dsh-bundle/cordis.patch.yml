@@ -1,0 +1,14 @@
+- insert:
+    - id: uoc2-hotseat-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: uoc2
+        transport: stdio
+        command: '<MCP_DIR>\.runtime\python3146\python.exe'
+        args:
+          - '<MCP_DIR>\run_mcp.py'
+          - '--seat'
+          - 'axis'
+          - '--auto-launch'
+        cwd: '<MCP_DIR>'
+        failOnStartupError: true

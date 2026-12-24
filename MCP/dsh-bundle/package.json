@@ -1,0 +1,16 @@
+{
+  "name": "@local/uoc2-hotseat-mcp",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "description": "Configuration-only DSH bundle for the local Unity of Command 2 hotseat MCP server.",
+  "files": [
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

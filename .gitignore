@@ -1,0 +1,15 @@
+.state/
+logs/
+observations/
+*.log
+__pycache__/
+*.py[co]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.tools/
+native/build/
+!MCP/.runtime/
+!MCP/.runtime/python3146/
+!MCP/.runtime/python3146/*
+!MCP/native/bridge.dll
