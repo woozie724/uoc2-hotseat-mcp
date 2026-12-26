@@ -377,6 +377,7 @@ def _build_slim_receipt(full: dict[str, Any], receipt_id: str) -> dict[str, Any]
     for key in (
         "move_outcome",
         "combat_losses",
+        "naval_defense",
         "left_hq_range_unit_ids",
         "target",
         "target_name",
@@ -1614,7 +1615,7 @@ def _safe_turn_start_report(app: Any, view: Any) -> dict[str, Any]:
         }
 
 
-def _combat_summary(app: Any, odds: Any) -> dict[str, Any]:
+def _combat_summary(app: Any, odds: Any, view: Any = None) -> dict[str, Any]:
     fields = (
         "att_total",
         "dfe_total",
@@ -1649,6 +1650,9 @@ def _combat_summary(app: Any, odds: Any) -> dict[str, Any]:
         if key in {"att", "dfe", "game", "att_view"} or str(key).startswith("_"):
             continue
         details[str(key)] = _jsonable(value)
+    ship = getattr(odds, "naval_defensive_fire", None)
+    if ship:
+        result["naval_defense"] = _battle_support(view, ship, getattr(odds, "combat_shifts", None))
     result["native_details"] = details
     result["information"] = _combat_info_rows(app, getattr(odds, "information", None))
     result["conditions"] = _combat_info_rows(app, getattr(odds, "conditions", None))
@@ -1730,6 +1734,7 @@ def _combat_forecast(summary: dict[str, Any]) -> dict[str, Any]:
     return {
         "attacker_strength": summary.get("att_total"),
         "defender_strength": summary.get("dfe_total"),
+        **({"naval_defense": summary["naval_defense"]} if summary.get("naval_defense") else {}),
         "own_step_losses": own_losses,
         "own_suppressed_steps": own_suppressed,
         "enemy_step_losses": enemy_losses,
@@ -1820,6 +1825,10 @@ def _unit_summary(app: Any, view: Any, unit: Any, *, detail: bool = False) -> di
         if not unit.in_hq_range:
             result["command_warning"] = "Outside HQ range. Check available HQ actions before relying on support."
     if detail:
+        protection = _cover(view, unit.uv, unit.faction)
+        if protection:
+            result["naval_defense"] = protection
+
         def optional(name: str, default: Any = None) -> Any:
             try:
                 return getattr(unit, name, default)
@@ -1917,7 +1926,8 @@ def _combat_forecast_brief(forecast: dict[str, Any]) -> dict[str, Any]:
             "guaranteed",
             "forecast_note",
             "summary",
-        )
+            "naval_defense",
+        ) if key in forecast
     }
 
 
@@ -2281,6 +2291,7 @@ def _add_turn_warnings(
     app: Any, view: Any, units: list[Any], hqs: list[Any], result: dict[str, Any],
     enroute: dict[str, Any] | None = None,
 ) -> None:
+    _naval_notice(view, result)
     losses = _supply_losses(app, view, {int(unit.id) for unit in units})
     warnings = []
     for unit in units:
@@ -2585,7 +2596,7 @@ def _unit_options(app: Any, view: Any, unit: Any, *, verbose: bool = False) -> d
                 "target_name": _loc(app, enemy.name_brief),
                 "target_type": str(enemy.type),
                 "target_uv": _jsonable(enemy.uv),
-                "odds": _combat_summary(app, odds),
+                "odds": _combat_summary(app, odds, view),
             }
         )
     for option in result["moves"] + result["attacks"]:
@@ -2846,7 +2857,7 @@ def turn_digest(app: Any, seat: str) -> dict[str, Any]:
                     odds = view.combat_odds(unit.id, enemy.id)
                 except Exception:
                     continue
-                summary = _combat_summary(app, odds)
+                summary = _combat_summary(app, odds, view)
                 attack_candidates.append(
                     {
                         "unit_id": int(unit.id),
@@ -6301,7 +6312,7 @@ def _supply_network_snapshot(view: Any) -> dict[str, Any]:
             "action used by the Supply Network Accept button. possible_new_hub_positions "
             "are for delta>0 at a new site; reinforceable_hub_positions already have "
             "a hub and can receive delta>0. uoc2_preview_action is a read-only native "
-            "check and never applies the batch."
+            "check and draft simulation. Optional action.bbox limits changed cells. Nothing is applied."
         ),
     }
     if hub_probe_error:
@@ -6335,8 +6346,14 @@ def _preview_set_trucks(view: Any, action: dict[str, Any]) -> dict[str, Any]:
         error = f"{type(exc).__name__}: {exc}"
     if error:
         raise DomainError("illegal_action", f"The supply edit is not legal: {error}", {"action": action})
+    bbox = _support_box(action.get("bbox"))
+    try:
+        simulation = _simulate_trucks(view, pairs, bbox)
+    except Exception as exc:
+        simulation = {"available": False, "reason": type(exc).__name__}
     return {
         "legal": True,
+        "simulation": simulation,
         "native_checked": native_checked,
         "read_only": True,
         "kind": "set_trucks",
@@ -6399,7 +6416,7 @@ def _strike_forecast(app: Any, view: Any, asset: str, target_uv: Any) -> dict[st
         return None
     payload: dict[str, Any] = {}
     try:
-        summary = _combat_summary(app, odds)
+        summary = _combat_summary(app, odds, view)
         payload["game_forecast"] = _combat_forecast(summary)
     except Exception:
         pass
@@ -7328,7 +7345,7 @@ def _quick_combat_previews(app: Any, view: Any, combats: Any) -> list[dict[str, 
         try:
             target_uv, odds = pair
             uv = _edge_uv(target_uv)
-            summary = _combat_summary(app, odds)
+            summary = _combat_summary(app, odds, view)
         except Exception:
             continue
         enemy = enemies_by_uv.get(uv)
@@ -7337,6 +7354,7 @@ def _quick_combat_previews(app: Any, view: Any, combats: Any) -> list[dict[str, 
                 "target_uv": list(uv),
                 "target_id": int(enemy.id) if enemy is not None else None,
                 "target_name": _loc(app, getattr(enemy, "name_brief", None)) if enemy is not None else None,
+                **({"naval_defense": summary["naval_defense"]} if summary.get("naval_defense") else {}),
                 "own_losses": summary.get("att_killed"),
                 "own_suppressed": summary.get("att_suppressed"),
                 "target_losses": summary.get("dfe_killed"),
@@ -7425,6 +7443,7 @@ def _native_move_prediction(
                 "preview_error": error or "unknown preview failure",
             }
         )
+    prediction.update(_preview_support(view, unit, destination))
     prediction["revision"] = _revision(view)
     return prediction
 
@@ -7493,7 +7512,7 @@ def preview_action(app: Any, seat: str, action: dict[str, Any]) -> dict[str, Any
             raise DomainError("unit_not_found", f"Visible enemy unit {target_id} was not found.")
         if not bool(view.combat_possible(uid, target_id)):
             raise DomainError("illegal_action", f"Unit {uid} cannot currently attack unit {target_id}.")
-        combat_summary = _combat_summary(app, view.combat_odds(uid, target_id))
+        combat_summary = _combat_summary(app, view.combat_odds(uid, target_id), view)
         return {
             "legal": True,
             "kind": "combat",
@@ -7513,22 +7532,22 @@ def preview_action(app: Any, seat: str, action: dict[str, Any]) -> dict[str, Any
         }
         if kind == "pindown":
             try:
-                result["odds"] = _combat_summary(app, view.pindown_odds(public["unit_id"], public["target_id"]))
+                result["odds"] = _combat_summary(app, view.pindown_odds(public["unit_id"], public["target_id"]), view)
             except Exception:
                 pass
         elif kind == "suppressive_fire":
             try:
-                result["odds"] = _combat_summary(app, view.suppressive_fire_odds(public["unit_id"], public["target_id"]))
+                result["odds"] = _combat_summary(app, view.suppressive_fire_odds(public["unit_id"], public["target_id"]), view)
             except Exception:
                 pass
         elif kind == "set_piece_attack":
             try:
-                result["odds"] = _combat_summary(app, view.set_piece_attack_odds(public["unit_id"], public["target_id"]))
+                result["odds"] = _combat_summary(app, view.set_piece_attack_odds(public["unit_id"], public["target_id"]), view)
             except Exception:
                 pass
         elif kind == "assault_crossing":
             try:
-                result["odds"] = _combat_summary(app, view.assault_crossing_odds(public["unit_id"], public["target_id"]))
+                result["odds"] = _combat_summary(app, view.assault_crossing_odds(public["unit_id"], public["target_id"]), view)
             except Exception:
                 pass
         if "odds" in result:
@@ -7545,7 +7564,7 @@ def preview_action(app: Any, seat: str, action: dict[str, Any]) -> dict[str, Any
         }
         if kind == "naval_assault":
             try:
-                odds = _combat_summary(app, view.naval_assault_odds(public["unit_id"], public["target_id"]))
+                odds = _combat_summary(app, view.naval_assault_odds(public["unit_id"], public["target_id"]), view)
             except Exception as exc:
                 raise DomainError(
                     "illegal_action",
@@ -7554,6 +7573,8 @@ def preview_action(app: Any, seat: str, action: dict[str, Any]) -> dict[str, Any
                 ) from exc
             result["odds"] = odds
             result["explanation"] = _combat_forecast(odds)
+        elif kind in {"para_drop", "tactical_para_drop", "tactical_naval_assault"}:
+            result.update(_landing_preview(app, view, public))
         return result
     raise DomainError("unsupported_action", f"Unsupported action kind: {kind!r}")
 
@@ -8155,6 +8176,8 @@ def _execute_and_summarise(
         },
     }
     if isinstance(raw_action_record, dict):
+        if raw_action_record.get("naval_defensive_fire"):
+            result_payload["naval_defense"] = _battle_support(after_view, raw_action_record["naval_defensive_fire"])
         losses = _combat_losses(raw_action_record)
         if losses:
             result_payload["combat_losses"] = losses
@@ -8516,3 +8539,286 @@ def end_turn(app: Any, seat: str, expected_revision: str | None = None) -> dict[
         "turn_report_baseline_captured": baseline_captured,
         "notice": "Turn ending is in progress. The native hotseat handoff will require the human to press Continue.",
     }
+
+
+# Optional player-facing support views. Only query through the current seat.
+def _in_support_box(uv, bbox):
+    return not bbox or (bbox[0] <= uv[0] <= bbox[2] and bbox[1] <= uv[1] <= bbox[3])
+
+
+def _support_box(raw):
+    if raw is None:
+        return None
+    if (not isinstance(raw, list) or len(raw) != 4 or any(type(n) is not int for n in raw)
+            or raw[0] > raw[2] or raw[1] > raw[3]):
+        raise DomainError("invalid_argument", "bbox must be [min_u,min_v,max_u,max_v].")
+    return raw
+
+
+def _naval_assets(view, *, bbox=None, include_hexes=False):
+    # GameProxy filters inactive assets. Both factions' visible BB billboards
+    # display turns_left including the current turn. Never query future assets.
+    rows = []
+    for asset in view.get_visible_prepositioned_assets(faction=None) or ():
+        if getattr(asset, "type", None) != "bb" or not getattr(asset, "is_active", True):
+            continue
+        turn = int(view.turn)
+        left = getattr(asset, "turns_left", None)
+        if callable(left):
+            left = left()
+        if left is None and getattr(asset, "timeout", None) is not None and getattr(asset, "turn", None) is not None:
+            left = int(asset.turn) + int(asset.timeout) - turn
+        if left is not None:
+            left = int(left)
+            if left <= 0:
+                continue
+        row = {"asset_id": int(asset.id), "faction": str(asset.faction),
+               "uv": _as_uv(asset.uv), "turns_left": left,
+               "last_active_turn": turn + left - 1 if left is not None else None,
+               "withdrawal_turn": turn + left if left is not None else None}
+        if include_hexes:
+            row["coverage"] = [list(p) for p in _position_tuples(asset.target_uvs) if _in_support_box(p, bbox)]
+        rows.append(row)
+    return sorted(rows, key=lambda x: x["asset_id"])
+
+
+def _cover(view, uv, faction):
+    try:
+        return [{k: row[k] for k in ("asset_id", "turns_left", "last_active_turn", "withdrawal_turn")}
+                for row in _naval_assets(view, bbox=[*uv, *uv], include_hexes=True)
+                if row["faction"] == str(faction) and row["coverage"]]
+    except Exception:
+        return None
+
+
+def _naval_notice(view, result):
+    try:
+        ships = _naval_assets(view)
+    except Exception:
+        return
+    if ships:
+        result["naval_defense"] = ships
+        result["naval_note"] = (
+            "turns_left includes this turn. withdrawal_turn is the first unsupported turn. "
+            "Use uoc2_get_support(section='naval') for covered hexes."
+        )
+
+
+def _hq_area(view, hq_id):
+    # Same routing and faction index as Strips.hq_range_strip. No enemy routers.
+    hq = next((h for h in _direct_hqs(view) if int(h.id) == int(hq_id)), None)
+    if hq is None:
+        raise DomainError("hq_not_found", "Choose an on-map HQ of your seat.")
+    game = view._game
+    router = game.hq_routes[game.get_faction_phase(hq.faction)]
+    area = router.get_hq_area(int(hq_id))
+    if area is None:
+        raise ValueError("Native HQ area unavailable")
+    return set(_position_tuples(area))
+
+
+def _preview_support(view, unit, destination):
+    try:
+        in_range = tuple(destination) in _hq_area(view, unit.hq_id)
+    except Exception:
+        in_range = None
+    return {"in_current_hq_range_at_destination": in_range,
+            "naval_defense_at_destination": _cover(view, destination, getattr(unit, "faction", None))}
+
+
+def _support_sheet(app, u):
+    # Display properties of the UI unit sheet, never the temporary map position.
+    out = {"name": _loc(app, getattr(u, "name_brief", None)),
+           "type_name": _loc(app, getattr(u, "type_brief", None))}
+    for attr in ("id", "type", "nationality", "act_st", "max_st", "sup_st", "weak",
+                 "attack", "defense", "armor", "armor_def", "movement", "move", "xmove",
+                 "exp", "xp", "equipment", "equipment_q", "max_spec", "loss_queue"):
+        if hasattr(u, attr):
+            out[attr] = _jsonable(getattr(u, attr))
+    out["specialists"] = [
+        {"name": _loc(app, getattr(spec, "name_brief", None)),
+         **{k: _jsonable(getattr(spec, k)) for k in
+            ("type", "idx", "active", "captured", "attack", "defense", "armor", "artillery", "flags") if hasattr(spec, k)}}
+        for spec in (getattr(u, "specs", None) or ())]
+    return out
+
+
+def _arrival_sheets(app, view, uid):
+    schedule = _enroute_inventory(app, view)
+    rows = []
+    for key in ("units", "enemy_units"):
+        for item in schedule[key]:
+            ident = item["id"]
+            if uid is not None and ident != uid:
+                continue
+            row = {k: item.get(k) for k in ("id", "faction", "name", "delay", "deployable_now")}
+            try:
+                u = view.enroute_unit_view_object(ident)
+                if u is None:
+                    raise ValueError("No native sheet")
+                row["sheet"] = _support_sheet(app, u)
+            except Exception as exc:
+                row["sheet_error"] = type(exc).__name__
+            rows.append(row)
+    if uid is not None and not rows:
+        raise DomainError("unit_not_found", "No such unit in the visible arrival menu.")
+    return rows
+
+
+def _pool_rows(app, view, hid):
+    hqs = [h for h in _direct_hqs(view) if hid is None or int(h.id) == hid]
+    if hid is not None and not hqs:
+        raise DomainError("hq_not_found", "Choose an on-map HQ of your seat.")
+    result = []
+    for hq in hqs:
+        row = {"hq_id": int(hq.id), "items": []}
+        try:
+            for group in view.hq_deploy_all_turns(int(hq.id)) or ():
+                for item in group.iter_data():
+                    delay = getattr(item, "delay", getattr(group, "delay", None))
+                    row["items"].append({
+                        "delay": _jsonable(delay),
+                        "turn": int(view.turn) + int(delay) if delay is not None else None,
+                        "name": _loc(app, getattr(item, "name_brief", None)),
+                        **{k: _jsonable(getattr(item, k)) for k in
+                           ("item_type", "ident", "nationality", "equipment", "equipment_q",
+                            "type_", "n", "price", "allow") if hasattr(item, k)}
+                    })
+        except Exception as exc:
+            row["menu_error"] = type(exc).__name__
+        result.append(row)
+    return result
+
+
+def _supply_coverage(view, kind, uv, side, bbox):
+    own = side == "friendly"
+    phase = int(view.viewer_id) if own else 1 - int(view.viewer_id)
+    if kind == "hub":
+        objects = view.get_visible_supply_hubs()
+    else:
+        objects = view.get_visible_supply_sources(phase) if own else view.get_enemy_visible_supply_sources()
+    valid = {tuple(obj.uv) for obj in objects or ()
+             if kind != "hub" or (str(obj.faction) == str(view.view_faction)) == own}
+    if uv not in valid:
+        raise DomainError("invalid_argument", "Choose a visible hub/source on the selected side.")
+    proxy = view.get_supply_proxy(phase=phase, for_real=False)
+    if kind == "hub":
+        proxy.select_hub(uv)
+        count = proxy.get_num_trucks(uv)
+        if not count:
+            raise ValueError("No trucks for selected hub")
+        area = proxy.supply_hub_field(uv, count)
+    else:
+        proxy.select_source(uv)
+        area = proxy.supply_source_area(uv)
+    if area is None:
+        raise DomainError("support_unavailable", "Selected source has no active supply area.")
+    # Match the native selected overlay, including its exclusions and disruption.
+    selected = proxy.get_supply_values(deploy_uvs=False).get("uvs_selected") or {}
+    return {"uv": list(uv), "side": side,
+            "coverage": [list(p) for p in _position_tuples(area) if _in_support_box(p, bbox)],
+            "selected_cells": [[*p, _jsonable(selected[p])] for p in sorted(selected) if _in_support_box(p, bbox)]}
+
+
+def _simulate_trucks(view, pairs, bbox):
+    # Detached UI editor. Its private truck lists and computed routers are
+    # disposable. Never invoke the Accept command, nor modify live hub objects.
+    proxy = view.get_supply_proxy(phase=int(view.viewer_id), for_real=True)
+    before = dict(proxy.get_current_supply_router()._calc_field())
+    for uv, change in sorted(pairs, key=lambda x: x[1] > 0):
+        for _ in range(abs(change)):
+            old = proxy.get_num_trucks(uv)
+            if change > 0:
+                proxy.add_truck(uv)
+            else:
+                proxy.remove_truck(uv)
+            if proxy.get_num_trucks(uv) != old + (1 if change > 0 else -1):
+                raise ValueError("Editor did not accept all requested changes")
+    after = dict(proxy.get_current_supply_router()._calc_field())
+    gained, lost = set(after) - set(before), set(before) - set(after)
+    delta = [[*p, _jsonable(before.get(p)), _jsonable(after.get(p))]
+             for p in sorted(set(before) | set(after))
+             if _in_support_box(p, bbox) and before.get(p) != after.get(p)]
+    units = [(int(u.id), tuple(u.uv)) for u in _friendly_units(None, view)]
+    return {"available": True, "trucks_now_and_next_three": _jsonable(proxy.available_trucks[:4]),
+            "gained_unit_ids": sorted(uid for uid, p in units if p in gained),
+            "lost_unit_ids": sorted(uid for uid, p in units if p in lost),
+            "gained_hex_count": len(gained), "lost_hex_count": len(lost),
+            "bbox": bbox, "cells": delta,
+            "legend": "Rows [u,v,before,after]. Values [supply,disruption] or null outside network. "
+                      "Only cells are cropped. Coverage at current positions, not a guaranteed resupply roll."}
+
+
+def get_support(app, seat, params):
+    _, view = _require_agent_turn(app, seat, allow_finished=True)
+    section = params.get("section")
+    bbox = _support_box(params.get("bbox"))
+    result = {"section": section, "revision": _revision(view), "turn": int(view.turn), "read_only": True}
+    try:
+        if section == "naval":
+            result["assets"] = _naval_assets(view, bbox=bbox, include_hexes=True)
+            result["note"] = "Visible active ships only. turns_left includes now. withdrawal_turn is exclusive."
+        elif section == "hq_range":
+            if params.get("hq_id") is None:
+                raise DomainError("invalid_argument", "hq_range requires hq_id.")
+            result["hq_id"] = int(params["hq_id"])
+            area = _hq_area(view, result["hq_id"])
+            result["coverage"] = [list(p) for p in sorted(area) if _in_support_box(p, bbox)]
+        elif section in {"hub", "source"}:
+            side = params.get("side", "friendly")
+            if side not in {"friendly", "enemy"}:
+                raise DomainError("invalid_argument", "side must be friendly or enemy")
+            result.update(_supply_coverage(view, section, _edge_uv(params.get("uv")), side, bbox))
+        elif section == "pool":
+            result["headquarters"] = _pool_rows(app, view, params.get("hq_id"))
+            result["note"] = "Native deploy menu. An empty list may reflect unavailable CP. Use HQ options for legality."
+        elif section == "arrivals":
+            result["units"] = _arrival_sheets(app, view, params.get("unit_id"))
+        elif section == "briefing":
+            info = view.briefing_info()
+            result["briefing"] = {
+                "scenario": _loc(app, getattr(info, "scenario_name_brief", None)),
+                "date": _loc(app, getattr(info, "date_brief", None)),
+                "situation": _loc(app, getattr(info, "situation_brief", None)),
+                "turn_limit": int(info.scenario_len),
+            }
+        else:
+            raise DomainError("invalid_argument", "Unknown support section.")
+    except DomainError:
+        raise
+    except Exception as exc:
+        raise DomainError("support_unavailable", f"Native {section} view unavailable ({type(exc).__name__}).") from exc
+    return result
+
+
+def _battle_support(view, asset_id, shifts=None):
+    row = {"asset_id": _jsonable(asset_id)}
+    if isinstance(shifts, dict) and "naval_guns" in shifts:
+        row["shift"] = _jsonable(shifts["naval_guns"])
+    try:
+        for ship in _naval_assets(view):
+            if ship["asset_id"] == asset_id:
+                row.update(ship)
+                break
+    except Exception:
+        pass
+    return row
+
+
+def _landing_preview(app, view, public):
+    kind = public["kind"]
+    uv = _edge_uv(public["to"])
+    defender = next((u for u in _visible_enemies(view) if tuple(u.uv) == uv), None)
+    if defender is None or int(defender.id) != int(public.get("target_id", defender.id)):
+        return {"combat_preview_available": False, "preview_reason": "No visible defender at destination."}
+    try:
+        attacker = (public["unit_id"] if kind == "para_drop" else
+                    view.get_unit_id_at_card_position(int(public["card_position"])))
+        odds = getattr(view, kind + "_odds")(attacker, int(defender.id))
+        if odds is None or not getattr(odds, "possible", True):
+            return {"combat_preview_available": False, "preview_reason": "No native combat forecast."}
+        summary = _combat_summary(app, odds, view)
+        return {"combat_preview_available": True, "target_id": int(defender.id),
+                "odds": summary, "explanation": _combat_forecast(summary)}
+    except Exception as exc:
+        return {"combat_preview_available": False, "preview_reason": type(exc).__name__}

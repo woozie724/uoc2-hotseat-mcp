@@ -1,5 +1,5 @@
 Unity of Command 2 | 和你的 AI Agent 打一局 · Play Against Your AI Agent
-Hotseat MCP · v0.6.0
+Hotseat MCP · v0.7.0
 
 中文
 

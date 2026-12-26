@@ -1,6 +1,6 @@
 {
   "name": "@local/uoc2-hotseat-mcp",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Configuration-only DSH bundle for the local Unity of Command 2 hotseat MCP server.",

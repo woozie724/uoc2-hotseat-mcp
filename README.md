@@ -1,9 +1,25 @@
 # Unity of Command 2 | 和你的 AI Agent 打一局 · Play Against Your AI Agent
-Hotseat MCP · v0.6.0
+Hotseat MCP · v0.7.0
 
-![Hotseat MCP v0.6.0](assets/hotseat-mcp-banner.jpg)
+![Hotseat MCP v0.7.0](assets/hotseat-mcp-banner.jpg)
 
-**Download / 下载：** [GitHub Release](https://github.com/woozie724/uoc2-hotseat-mcp/releases/tag/v0.6.0) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862321693)
+**Download / 下载：** [GitHub Release](https://github.com/woozie724/uoc2-hotseat-mcp/releases/tag/v0.7.0) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862321693)
+
+### v0.7.0 新内容
+
+- 新增只读工具 `uoc2_get_support`：按需查询舰炮覆盖与撤离倒计时、HQ 指挥范围、单点补给、各司令部补充池及到达时间、增援详情和剧本简报。
+- 回合摘要会列出可见的现役防御舰；单位详情、移动预览与战斗预报也会标出相关舰炮支援和有效回合。
+- 战斗预测覆盖可见守军的普通空降、战术空降和战术海袭；移动目的地的合法性按当前指挥范围判定。
+- `uoc2_preview_action(kind="set_trucks")` 可在不改变战局的情况下模拟补给车调整，返回覆盖变化、受影响单位和卡车余量。
+
+### v0.7.0 / What's new
+
+- New read-only `uoc2_get_support` tool: naval gunfire coverage and withdrawal timers, HQ command range, single-hex supply, replacement pools and arrival times, visible reinforcements, and the scenario briefing.
+- Turn digests list visible active defense ships; unit details, move previews and combat forecasts identify the supporting naval gunfire and how long it remains available.
+- Combat forecasts now cover ordinary and tactical airborne drops and tactical naval assaults against visible defenders. Move destinations are checked against the current command range.
+- `uoc2_preview_action(kind="set_trucks")` simulates a supply-truck change without altering the game, reporting coverage changes, affected units and remaining trucks.
+
+已安装旧版的用户：先完全退出游戏，备份自己的客户端配置和存档，再将新包中的 `MCP` 文件夹放到 `uoc2.exe` 旁，保留其中的 `.runtime` 目录；重启游戏与 MCP 服务后生效。Existing users: fully exit the game, back up your client configuration and saves, install the new `MCP` folder beside `uoc2.exe`, and keep its `.runtime` directory. Restart both the game and the MCP server.
 
 ## 中文
 

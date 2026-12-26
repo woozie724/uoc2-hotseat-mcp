@@ -532,7 +532,7 @@ class ImmutableSituationTests(unittest.TestCase):
 
 class VersionGateTests(unittest.TestCase):
     def test_server_package_version_and_compatible_bridge_gate_are_consistent(self):
-        self.assertEqual(__version__, "0.6.0")
+        self.assertEqual(__version__, "0.7.0")
         self.assertEqual(EXPECTED_BRIDGE_VERSION, __version__)
         self.assertEqual(BRIDGE.BRIDGE_VERSION, EXPECTED_BRIDGE_VERSION)
         package = json.loads((ROOT / "dsh-bundle" / "package.json").read_text(encoding="utf-8"))

@@ -22,7 +22,7 @@ STATE = ROOT / ".state"
 SESSION_FILE = STATE / "bridge.json"
 LOG_DIR = ROOT / "logs"
 # The spectator input and frame hooks require a new in-process bridge.
-EXPECTED_BRIDGE_VERSION = "0.6.0"
+EXPECTED_BRIDGE_VERSION = "0.7.0"
 
 
 class BridgeError(RuntimeError):

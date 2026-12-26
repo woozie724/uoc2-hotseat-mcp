@@ -32,7 +32,7 @@ STATE = ROOT / ".state"
 NATIVE_DLL = ROOT / "native" / "bridge.dll"
 SESSION_FILE = STATE / "bridge.json"
 LOG_FILE = ROOT / "logs" / "bridge.log"
-BRIDGE_VERSION = "0.6.0"
+BRIDGE_VERSION = "0.7.0"
 
 _ROOT_LOCK = threading.RLock()
 _INSTALLED = False
@@ -402,6 +402,8 @@ def _dispatch(method: str, params: dict[str, Any]) -> dict[str, Any]:
             delta=bool(params.get("delta", False)),
             since_view_token=params.get("since_view_token"),
         )
+    if method == "get_support":
+        return domain.get_support(app, seat, params)
     if method == "get_extra_info":
         return domain.get_extra_info(app, seat, params.get("include"))
     if method == "preview_action":

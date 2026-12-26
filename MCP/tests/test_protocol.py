@@ -57,7 +57,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(response["result"]["protocolVersion"], "2025-06-18")
 
     def test_launch_binds_spectator_seat_even_before_gameplay(self):
-        session = {"pid": 1, "bridge_version": "0.6.0"}
+        session = {"pid": 1, "bridge_version": "0.7.0"}
         status = {"phase": "menu", "spectator": {"active": False}}
         with patch.object(self.server.game, "ensure_connected", return_value=session), \
                 patch.object(self.server.game, "rpc", return_value=status) as rpc:
@@ -70,7 +70,7 @@ class ProtocolTests(unittest.TestCase):
         tools = response["result"]["tools"]
         names = [tool["name"] for tool in tools]
         self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(len(names), 22)
+        self.assertEqual(len(names), 23)
         self.assertIn("uoc2_check_end_turn", names)
         self.assertIn("uoc2_status", names)
         self.assertIn("uoc2_execute_action", names)

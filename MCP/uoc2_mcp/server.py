@@ -388,6 +388,26 @@ TOOLS = [
         },
     ),
     _tool(
+        "uoc2_get_support",
+        "Read one seat-visible overlay or menu. naval returns gun coverage and expiry (turns_left includes now). "
+        "hq_range requires own hq_id. hub/source require uv, optional side. bbox crops hex lists only. "
+        "pool shows current and future replacements by HQ (optional hq_id). arrivals shows reinforcement sheets "
+        "(optional unit_id). briefing returns scenario text.",
+        {
+            "type": "object",
+            "properties": {
+                "section": {"enum": ["naval", "hq_range", "hub", "source", "pool", "arrivals", "briefing"], "type": "string"},
+                "hq_id": {"type": "integer"},
+                "unit_id": {"type": "integer"},
+                "uv": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+                "side": {"type": "string", "enum": ["friendly", "enemy"]},
+                "bbox": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4},
+            },
+            "required": ["section"],
+            "additionalProperties": False,
+        },
+    ),
+    _tool(
         "uoc2_get_extra_info",
         "READ-ONLY supplement for seat-visible information not returned by ordinary options. include: map (infrastructure: supply hubs/sources, bridges, rivers-and-bridges, airports, intel markers); overlays (native weather, Movement View zoc/min_3/known-empty flags, own and enemy supply-view hex data); logistics (trucks now and upcoming turns, elite replacement pool; if this scenario has no native elite store, elite_store_deployable is null with elite_store_available=false and an explanatory note, NOT an error); topbar (theatre supply percent, trucks by turn, prestige); rewards (pending cards); hq_upgrades (HQ upgrade candidates); history; debrief (native final result/scoreboard when phase='finished', otherwise available:false). All subsets are read-only and remain readable after the game finishes. While a game is live, history is fog-safe: only the configured seat's own-phase records have details and opponent rows are redacted. After phase='finished', the same include=['history'] automatically returns the complete post-game replay of BOTH sides: every record the native HistoryProxy exposes for player actions across all turns, chronological turn/phase groups, row-level actor_faction, visibility='postgame_full', raw move routes and combat outcomes, mode='postgame_full_replay', fog_redacted=false. If native EndTurn.apply cleared the live terminal page after archiving it, MCP reopens that saved page through the native HistoryProxy and reports terminal_snapshot_reloaded_from_archive=true; no UI click is needed. The post-game result is NOT cut to the old 50 rows. Optional history_actor, history_turn, history_offset and history_limit filter or page it; pagination.next_offset resumes the same slice. This is read-only history data, not a native animation or a rebuilt save. An individual subsection failure is reported under errors without discarding successful sections. Executable actions live in uoc2_get_strategic_options and run with uoc2_preview_action / uoc2_execute_action / uoc2_execute_plan.",
         {
@@ -420,7 +440,7 @@ TOOLS = [
     ),
     _tool(
         "uoc2_preview_action",
-        "Revalidate one candidate action without changing the game. Accept the issued option unchanged, {option_id} alone, or a direct kind+arguments action. An option_id must belong to this game/seat/revision (wrong context/expiry/conflict errors are explicit). For move, reuse native route_to_data for the chosen ext mode (true=extended default, false=normal): returns route, mp_after, undoable, adjacent_attack_previews (target/loss/suppression only), raw native action_points_after and canonical action_points_after_state (available/locked/expended per manual). action_points_after_native_state keeps the raw distinction (0 spent_or_unavailable, 1 conversion); both mean expended. Empty attack previews are not a guarantee of no attack. Other attacks return native projected odds (not a guaranteed outcome). kind='set_trucks' calls only native SetTrucks.check_action on a locally built record: never executes, consumes trucks or changes revision. Strike outcomes still need result.target/observed_effect inspection.",
+        "Revalidate one candidate action without changing the game. Accept the issued option unchanged, {option_id} alone, or a direct kind+arguments action. An option_id must belong to this game/seat/revision (wrong context/expiry/conflict errors are explicit). For move, reuse native route_to_data for the chosen ext mode (true=extended default, false=normal): returns route, mp_after, undoable, adjacent_attack_previews (target/loss/suppression/naval support), raw native action_points_after and canonical action_points_after_state (available/locked/expended per manual). action_points_after_native_state keeps the raw distinction (0 spent_or_unavailable, 1 conversion); both mean expended. Empty attack previews are not a guarantee of no attack. Other attacks return native projected odds (not a guaranteed outcome). Move also checks HQ and naval coverage. Paradrops and tactical naval assaults forecast against visible defenders. kind='set_trucks' uses SetTrucks.check_action and a detached supply draft (optional action.bbox crops changed cells): never executes, consumes trucks or changes revision. Strike outcomes still need result.target/observed_effect inspection.",
         {
             "type": "object",
             "properties": {"action": ACTION_SCHEMA},
@@ -1045,6 +1065,9 @@ class MCPServer:
                     params,
                     timeout=45,
                 )
+            elif name == "uoc2_get_support":
+                params = {k: args[k] for k in ("section", "hq_id", "unit_id", "uv", "side", "bbox") if k in args}
+                data = self._rpc_game("get_support", params, timeout=45)
             elif name == "uoc2_get_extra_info":
                 data = self._rpc_game("get_extra_info", {"include": args.get("include")}, timeout=45)
                 history_controls = any(
