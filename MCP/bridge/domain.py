@@ -1289,12 +1289,28 @@ def _hq_observation(app: Any, hq: Any, *, own: bool) -> dict[str, Any]:
     return result
 
 
-def _objective_observation(app: Any, objective: Any) -> dict[str, Any]:
+def _objective_controller(view: Any, objective: Any) -> str | None:
+    """Use the same seat-visible hex owner as get_map, independently of scoring.
+
+    Objective.faction is scenario metadata. A captured objective may change
+    hands again, and a non-spatial objective has no single controlling hex.
+    """
+    uv = _as_uv(getattr(objective, "uv", None))
+    if uv is None or min(uv) < 0:
+        return None
+    try:
+        return _owner_faction(view, view.get_uv_owner(tuple(uv)))
+    except Exception:
+        # Never substitute scenario allegiance for unavailable ownership.
+        return None
+
+
+def _objective_observation(app: Any, view: Any, objective: Any) -> dict[str, Any]:
     return {
         "id": int(objective.id),
         "name": _loc(app, getattr(objective, "name_brief", None)) or f"objective-{int(objective.id)}",
         "uv": _as_uv(getattr(objective, "uv", None)),
-        "controlled_by": str(getattr(objective, "faction", "") or ""),
+        "controlled_by": _objective_controller(view, objective),
         "captured": bool(getattr(objective, "captured", False)),
         "failed": bool(getattr(objective, "failed", False)),
         "earned": _jsonable(getattr(objective, "earned", None)),
@@ -1328,7 +1344,7 @@ def _observe_battlefield_state(app: Any, view: Any) -> dict[str, Any]:
     except Exception:
         raw_objectives = []
     for objective in raw_objectives:
-        item = _objective_observation(app, objective)
+        item = _objective_observation(app, view, objective)
         objectives[str(item["id"])] = item
     return {
         "turn": int(view.turn),
@@ -2104,7 +2120,7 @@ def _hq_brief(app: Any, view: Any, hq: Any) -> dict[str, Any]:
     }
 
 
-def _objective_summary(app: Any, objective: Any) -> dict[str, Any]:
+def _objective_summary(app: Any, objective: Any, *, controlled_by: str | None = None) -> dict[str, Any]:
     model = getattr(objective, "model", None)
     points = getattr(objective, "_points_now", None)
     return {
@@ -2113,7 +2129,7 @@ def _objective_summary(app: Any, objective: Any) -> dict[str, Any]:
         "full_name": _loc(app, getattr(objective, "name_full", None)),
         "description": _loc(app, getattr(objective, "description", None)),
         "primary": bool(objective.primary),
-        "controlled_by": str(getattr(objective, "faction", "")),
+        "controlled_by": controlled_by,
         "for_faction": str(getattr(objective, "player_faction", "")),
         "uv": _jsonable(getattr(objective, "uv", None)),
         "type": str(getattr(model, "type", "")) if model is not None else None,
@@ -2379,7 +2395,7 @@ def turn_brief(app: Any, seat: str) -> dict[str, Any]:
         "out_of_supply_unit_ids": out_of_supply,
         "headquarters": [_hq_brief(app, view, hq) for hq in hqs],
         "objectives": [
-            _objective_summary(app, objective)
+            _objective_summary(app, objective, controlled_by=_objective_controller(view, objective))
             for objective in view.get_visible_objectives()
         ],
         "counts": {
@@ -5040,14 +5056,10 @@ def _situation_from_view(
                 _hq_observation(app, hq, own=False) for hq in enemy_h
             ]
         if objectives_at.get(uv):
-            entries = []
-            for objective in objectives_at[uv]:
-                detail = _objective_summary(app, objective)
-                detail["controlled_by"] = detail.get("controlled_by") or str(
-                    getattr(objective, "faction", "") or ""
-                )
-                entries.append(detail)
-            entry["objectives"] = entries
+            entry["objectives"] = [
+                _objective_summary(app, objective, controlled_by=owner_faction)
+                for objective in objectives_at[uv]
+            ]
         notable_hexes.append(entry)
 
     out_of_supply = sorted(

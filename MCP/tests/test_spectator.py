@@ -72,6 +72,66 @@ class SpectatorTests(unittest.TestCase):
         self.bridge._drain_pending_calls()
         return job
 
+    def tips(self):
+        window = NS(name="game_tips")
+        self.ui.get_window_by_name = lambda name: window if name == "game_tips" else None
+        # The native signal decorator reads kwargs["sender"] before
+        # invoking its handler. A plain permissive mock hid this in 0.7.1.
+        def receiver(**kwargs):
+            kwargs["sender"].get_full_name()
+            self.ctrl._hide_tips()
+        self.ctrl.slot_game_world_tips_close = Mock(side_effect=receiver)
+        self.ctrl._hide_tips = Mock()
+        return window
+
+    def test_programmatic_closes_do_not_invoke_button_receiver(self):
+        self.tips()
+        self.event("key_down", sym=27, mod=0, repeat=0)
+        self.assertIsNone(self.observer.error)
+        job = self.submit("close_game_tips")
+        self.frame()
+        self.assertTrue(job["result"]["ok"], job["result"])
+        self.assertTrue(job["result"]["value"]["closed"])
+        self.ctrl.slot_game_world_tips_close.assert_not_called()
+        self.assertEqual(self.ctrl._hide_tips.call_count, 2)
+
+    def test_guide_clicks_only(self):
+        window = self.tips()
+        self.ui._find_target = lambda: NS(parent=window)
+        self.event("mouse_motion")
+        self.click()
+        self.assertEqual(self.original_input.call_count, 3)
+        self.ui._find_target = lambda: NS(parent=NS(name="orders"))
+        self.click()
+        self.assertEqual(self.original_input.call_count, 3)
+        self.view.get_unit_at.assert_not_called()
+        self.event("key_down", sym=27, mod=0, repeat=0)
+        self.ctrl._hide_tips.assert_called_once_with()
+
+    def test_close_only_guide_at_frame(self):
+        self.tips()
+        self.assertTrue(self.observer.status()["game_tips_open"])
+        job = self.submit("close_game_tips")
+        self.ctrl._hide_tips.assert_not_called()
+        self.frame()
+        self.assertTrue(job["result"]["value"]["closed"])
+        self.ctrl._hide_tips.assert_called_once_with()
+        self.bridge._dispatch.assert_not_called()
+        self.assertEqual(self.proxy._game.ar_ord, 4)
+
+    def test_close_blocked_for_modal_handoff_animation_and_no_guide(self):
+        self.tips()
+        for state in ("modal", "human", "animation", "absent"):
+            self.ui._UISystem__modal_window = object() if state == "modal" else None
+            self.proxy.phasing_faction = "axis" if state == "human" else "allies"
+            self.ctrl.state = "active.phasing.animation" if state == "animation" else "active.phasing"
+            if state == "absent":
+                self.ui.get_window_by_name = lambda name: None
+            job = self.submit("close_game_tips")
+            self.frame()
+            self.assertFalse(job["result"]["value"]["closed"])
+        self.ctrl._hide_tips.assert_not_called()
+
     def test_inspect_during_animation_and_refresh_after_damage(self):
         self.ctrl.state = "active.phasing.animation"
         temporary = self.view.sel_object = object()

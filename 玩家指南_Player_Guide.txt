@@ -1,5 +1,5 @@
 Unity of Command 2 | 和你的 AI Agent 打一局 · Play Against Your AI Agent
-Hotseat MCP · v0.7.0
+Hotseat MCP · v0.7.2
 
 中文
 
@@ -18,6 +18,7 @@ Hotseat MCP · v0.7.0
 观战与提醒
 
 • Agent 行动时，按住左键拖动地图，滚轮缩放，单击可见单位查看资料。右键或 Esc 关闭资料并恢复镜头跟随。观战时不能替它下令。
+• 出现开局指南时，可点指南的关闭/翻页按钮或按 Esc；也可让 Agent 在空闲行动阶段调用 uoc2_close_game_tips。其他弹窗仍由你在原生窗口处理。
 • 工具会将 bridge.dll 加载到游戏进程中，请只使用可信来源的文件。实时观战仍在测试，第一次玩建议单独存档。更新后请完全退出游戏并重启 MCP 服务。
 
 
@@ -38,4 +39,5 @@ Getting started
 Spectating and precautions
 
 • During your agent's turn, hold the left mouse button to drag the map, scroll to zoom and click a visible unit to inspect it. Right-click or press Esc to close the panel and resume camera follow. You can't issue orders while spectating.
+• When the startup guide is open, use its close/page buttons or press Esc, or ask your agent to call uoc2_close_game_tips during its idle action phase. Other dialogs remain the human's responsibility.
 • The tool loads bridge.dll into the game process. Use trusted downloads only. Live spectating is still experimental, so make a separate save before trying it. After updating, fully exit the game and restart the MCP server.

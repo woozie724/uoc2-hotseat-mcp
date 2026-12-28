@@ -142,6 +142,8 @@ class TurnStartReportTests(unittest.TestCase):
     def setUp(self):
         D["_TURN_BASELINES"].clear()
         self.view = SnapshotView()
+        self.view.owner = "axis"
+        self.view.get_uv_owner = lambda uv: self.view.owner
         self.baseline = D["_remember_turn_baseline"](APP, self.view)
 
     def tearDown(self):
@@ -186,7 +188,7 @@ class TurnStartReportTests(unittest.TestCase):
         view.units[3] = make_unit(13, "axis", (9, 9), kia=True)  # hidden/KIA marker, not visible
         view.units.append(make_unit(14, "axis", (8, 2), steps=2, max_steps=4))
         view.hqs[0].cp = 2
-        view.objectives[0].faction = "allies"
+        view.owner = "allies"  # Scenario faction stays axis.
         view.objectives[0].captured = True
         view.objectives[0]._points_now = 5
         result = D["_turn_start_report"](APP, view)
@@ -210,6 +212,8 @@ class TurnStartReportTests(unittest.TestCase):
         self.assertEqual(by_kind["friendly_unit_changed"][0]["unit_id"], 1)
         self.assertEqual(by_kind["friendly_unit_missing_from_view"][0]["unit_id"], 2)
         self.assertEqual(by_kind["hq_changed"][0]["field_changes"]["command_points"], {"from": 3, "to": 2})
+        self.assertEqual(by_kind["objective_changed"][0]["field_changes"]["controlled_by"],
+                         {"from": "axis", "to": "allies"})
         self.assertEqual(by_kind["objective_changed"][0]["field_changes"]["captured"], {"from": False, "to": True})
         # The unit marked KIA at an arbitrary point never appears in the visible snapshot.
         self.assertNotIn(13, [u.id for u in view.get_visible_units() if not u.kia])
@@ -627,6 +631,29 @@ class InfoParitySituationView(SituationView):
 class SituationViewTests(unittest.TestCase):
     def setUp(self):
         self.view = SituationView()
+
+    def test_cherbourg_capture_and_retake_use_live_owner(self):
+        view = self.view
+        obj = view.objectives[0]
+        obj.player_faction = "allies"
+        obj.captured = True
+        view.turn_seq = ("allies", "axis")
+        for phase, expected in ((0, "allies"), (1, "axis"), (255, None)):
+            view.owners[obj.uv] = phase
+            result = D["_situation_from_view"](APP, view)
+            town = next(h for h in result["notable_hexes"] if tuple(h["uv"]) == obj.uv)
+            self.assertEqual(town.get("owner_faction"), expected)
+            self.assertEqual(town["objectives"][0]["controlled_by"], expected)
+            self.assertEqual(D["_objective_controller"](view, obj), expected)
+            self.assertEqual(D["_objective_observation"](APP, view, obj)["controlled_by"], expected)
+            self.assertTrue(town["objectives"][0]["captured"])
+            self.assertEqual(town["objectives"][0]["for_faction"], "allies")
+            self.assertEqual(obj.faction, "axis")
+
+    def test_objective_with_no_known_hex_does_not_invent_control(self):
+        obj = self.view.objectives[0]
+        for obj.uv in (None, (999, 999), (-1, -1)):
+            self.assertIsNone(D["_objective_controller"](self.view, obj))
 
     def test_three_layers_and_structured_notable_hexes(self):
         result = D["_situation_from_view"](APP, self.view)

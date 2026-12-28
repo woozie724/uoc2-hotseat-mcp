@@ -1,18 +1,32 @@
 # Unity of Command 2 | 和你的 AI Agent 打一局 · Play Against Your AI Agent
-Hotseat MCP · v0.7.0
+Hotseat MCP · v0.7.2
 
-![Hotseat MCP v0.7.0](assets/hotseat-mcp-banner.jpg)
+![Hotseat MCP v0.7.2](assets/hotseat-mcp-banner.jpg)
 
-**Download / 下载：** [GitHub Release](https://github.com/woozie724/uoc2-hotseat-mcp/releases/tag/v0.7.0) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862321693)
+**Download / 下载：** [GitHub Release](https://github.com/woozie724/uoc2-hotseat-mcp/releases/tag/v0.7.2) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3862321693)
 
-### v0.7.0 新内容
+### v0.7.2 更新：开局操作指南
+
+- 修复 v0.7.1 中通过 MCP 或 Esc 关闭开局指南时缺少 `sender` 的错误；鼠标点击仍使用原生按钮。
+- AI 回合观战时，可以直接点开局指南的关闭、翻页按钮或按 Esc；只有手动勾选“不再显示”才会修改偏好。
+- Agent 可在自己的空闲行动阶段调用新工具 `uoc2_close_game_tips`，只关闭当前的非模态开局指南；`uoc2_status.spectator.game_tips_open` 和回合摘要会报告指南是否打开。其他弹窗、交接和游戏状态不会由该工具处理。
+- 修正目标控制方：回合简报、综合态势和目标变化报告中的 `controlled_by` 改取当前座位的可见格实际归属，不再误用剧本里的静态阵营；目标易手或夺回后显示当前控制方，没有可靠格归属时为 `null`。`for_faction` 仍是该目标的归属阵营。
+
+### v0.7.2 / What's new
+
+- Fixes the missing-`sender` error when closing the startup guide through MCP or Escape in v0.7.1. Mouse clicks continue to use the native buttons.
+- While spectating an AI turn, you can use the guide's close/page buttons or press Escape. Preferences change only when you manually opt out of showing the guide again.
+- Agents can call the new `uoc2_close_game_tips` during their own idle action phase to dismiss only the current non-modal startup guide. `uoc2_status.spectator.game_tips_open` and the turn digest report whether it is open. Other dialogs, handoffs and game state are left to the human.
+- Objective control is corrected: `controlled_by` in turn briefs, the integrated situation and objective-change reports now uses the current seat-visible hex owner instead of the scenario's static `faction`. Captured or retaken objectives report their live controller, and unknown ownership is `null`. `for_faction` remains the objective's owning side.
+
+### v0.7.0 新内容（仍包含）
 
 - 新增只读工具 `uoc2_get_support`：按需查询舰炮覆盖与撤离倒计时、HQ 指挥范围、单点补给、各司令部补充池及到达时间、增援详情和剧本简报。
 - 回合摘要会列出可见的现役防御舰；单位详情、移动预览与战斗预报也会标出相关舰炮支援和有效回合。
 - 战斗预测覆盖可见守军的普通空降、战术空降和战术海袭；移动目的地的合法性按当前指挥范围判定。
 - `uoc2_preview_action(kind="set_trucks")` 可在不改变战局的情况下模拟补给车调整，返回覆盖变化、受影响单位和卡车余量。
 
-### v0.7.0 / What's new
+### v0.7.0 highlights (still included)
 
 - New read-only `uoc2_get_support` tool: naval gunfire coverage and withdrawal timers, HQ command range, single-hex supply, replacement pools and arrival times, visible reinforcements, and the scenario briefing.
 - Turn digests list visible active defense ships; unit details, move previews and combat forecasts identify the supporting naval gunfire and how long it remains available.
@@ -38,6 +52,7 @@ Hotseat MCP · v0.7.0
 ### 观战与提醒
 
 - Agent 行动时，按住左键拖动地图，滚轮缩放，单击可见单位查看资料。右键或 Esc 关闭资料并恢复镜头跟随。观战时不能替它下令。
+- 出现开局指南时，可以点指南的关闭、翻页按钮或按 Esc；也可以让 Agent 在自己的空闲行动阶段调用 `uoc2_close_game_tips`。其他弹窗仍由你在原生窗口处理。
 - 工具会将 bridge.dll 加载到游戏进程中，请只使用可信来源的文件。实时观战仍在测试，第一次玩建议单独存档。更新后请完全退出游戏并重启 MCP 服务。
 
 
@@ -58,6 +73,7 @@ Could your AI agent hold the line as the Axis? This unofficial tool lets you fac
 ### Spectating and precautions
 
 - During your agent's turn, hold the left mouse button to drag the map, scroll to zoom and click a visible unit to inspect it. Right-click or press Esc to close the panel and resume camera follow. You can't issue orders while spectating.
+- If the startup guide is showing, use its close/page buttons or press Esc; you can also ask your agent to call `uoc2_close_game_tips` during its idle action phase. Other dialogs still need the human at the game window.
 - The tool loads bridge.dll into the game process. Use trusted downloads only. Live spectating is still experimental, so make a separate save before trying it. After updating, fully exit the game and restart the MCP server.
 
 ## License / 许可

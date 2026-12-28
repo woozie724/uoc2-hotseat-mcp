@@ -32,7 +32,7 @@ STATE = ROOT / ".state"
 NATIVE_DLL = ROOT / "native" / "bridge.dll"
 SESSION_FILE = STATE / "bridge.json"
 LOG_FILE = ROOT / "logs" / "bridge.log"
-BRIDGE_VERSION = "0.7.0"
+BRIDGE_VERSION = "0.7.2"
 
 _ROOT_LOCK = threading.RLock()
 _INSTALLED = False
@@ -314,6 +314,9 @@ def _dispatch(method: str, params: dict[str, Any]) -> dict[str, Any]:
         return status
     if method == "turn_digest":
         digest = domain.turn_digest(app, seat)
+        if _SPECTATOR is not None and _SPECTATOR.seat == seat and _SPECTATOR.status().get("game_tips_open"):
+            digest["game_tips_open"] = True
+            digest["game_tips_hint"] = "Use uoc2_close_game_tips to dismiss the startup guide."
         _event_scope(app)
         digest["event_cursor"] = _EVENT_SEQ
         digest["recent_events"] = [
@@ -537,7 +540,7 @@ def _process_job(job: dict[str, Any], *, at_frame: bool = False) -> None:
         else:
             if seat in ("allies", "axis"):
                 _bind_spectator(seat)
-            if method in {"execute_action", "end_turn"}:
+            if method in {"execute_action", "end_turn", "close_game_tips"}:
                 if seat not in ("allies", "axis") or _SPECTATOR is None:
                     raise ValueError("A valid seat and initialized UI are required for game actions")
                 _FRAME_WRITES.put(job)
@@ -623,7 +626,7 @@ def _handle_connection(conn: socket.socket) -> None:
                 params = request.get("params") or {}
                 timeout = float(request.get("timeout", 30))
                 try:
-                    if method in {"execute_action", "end_turn"}:
+                    if method in {"execute_action", "end_turn", "close_game_tips"}:
                         with _WRITE_LOCK:
                             result = _submit(method, params, timeout)
                     else:

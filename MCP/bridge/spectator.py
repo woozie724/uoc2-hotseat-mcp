@@ -34,6 +34,7 @@ class Spectator:
             raise
 
     def _reset(self):
+        self.tips_press = None
         self.press = None
         self.anchor = None
         self.keys = {}
@@ -81,12 +82,49 @@ class Spectator:
     def _modal(self):
         return getattr(self.ui, "_UISystem__modal_window", None) is not None
 
+    def _tips(self):
+        lookup = getattr(self.ui, "get_window_by_name", None)
+        return lookup("game_tips") if lookup else None
+
+    # Programmatic closes use the native static helper. The button signal
+    # receiver requires a real sender and is reserved for native clicks.
+    def _tips_input(self, ctrl, event):
+        # Native UI widgets point directly to their containing Window.
+        # Never pass map presses, shortcuts or other HUD buttons to the engine.
+        name = event.name
+        if name == "key_down" and event.sym == 27 and not event.repeat:
+            if self._tips() is not None:
+                self._cancel_motion(ctrl)
+                ctrl._hide_tips()
+                return True
+        if self.press or name not in ("left_mouse_button_down", "left_mouse_button_up", "mouse_motion"):
+            return False
+        window = self._tips()
+        if window is None:
+            self.tips_press = None
+            return False
+        target = self.ui._find_target()
+        over = target is window or getattr(target, "parent", None) is window
+        if name == "left_mouse_button_down":
+            self.tips_press = window if over else None
+            return over
+        held = self.tips_press is window
+        if name == "left_mouse_button_up":
+            self.tips_press = None
+            # Deliver an outside release only to a guide control that still
+            # owns native mouse capture, never to the map under the pointer.
+            owner = getattr(self.ui, "_UISystem__mf_owner", None)
+            captured = getattr(owner, "parent", None) is window and not owner.mouse_focus_release
+            return held and (over or captured)
+        return over
+
     def manual_camera(self):
         return bool(self.press or self.keys or self.unit_id is not None or time.monotonic() < self.manual_until)
 
     def status(self):
         return {
             "active": self._world() is not None and not self._modal(),
+            "game_tips_open": self._world() is not None and self._tips() is not None,
             "inspecting_unit_id": self.unit_id,
             "auto_follow": not self.manual_camera(),
             "error": self.error,
@@ -180,7 +218,10 @@ class Spectator:
                 # Consume other commands, including tool buttons, shortcuts
                 # and controller input. OS quit/resize run in the native loop.
                 if event.name in ("system_window_focus_lost", "system_window_cursor_leave"):
+                    self.tips_press = None
                     self._cancel_motion(ctrl)
+                elif self._tips_input(ctrl, event):
+                    return self.original_input(event)
                 elif ctrl.widget.in_state("*.selected"):
                     # An attachment can happen between a native selection
                     # and the next frame. Even stop_move emits camera.move.
@@ -213,6 +254,15 @@ class Spectator:
 
     def write(self, dispatch, method, params):
         ctrl = self._sync()
+        if method == "close_game_tips":
+            if ctrl is None or self._modal() or ctrl.state != "active.phasing":
+                return {"closed": False, "reason": "requires_idle_agent_turn_without_modal"}
+            if self._tips() is None:
+                return {"closed": False, "reason": "already_closed"}
+            if self.tips_press is not None:
+                return {"closed": False, "reason": "human_using_guide"}
+            ctrl._hide_tips()
+            return {"closed": True}
         if ctrl is None or self._modal() or ctrl.state != "active.phasing":
             # Keep domain turn checks and idempotent retries intact.
             return dispatch(method, params)

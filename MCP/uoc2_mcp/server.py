@@ -31,7 +31,7 @@ DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 # restored active.phasing state can briefly look like a handoff. These methods
 # are side-effect free; on that specific transient signal, re-read status and
 # retry the read. Real handoffs never satisfy the ready-status condition.
-NON_RETRYABLE_RPC_METHODS = frozenset({"execute_action", "end_turn", "status"})
+NON_RETRYABLE_RPC_METHODS = frozenset({"execute_action", "end_turn", "status", "close_game_tips"})
 TRANSIENT_SELF_TURN_RETRY_ATTEMPTS = 10
 TRANSIENT_SELF_TURN_RETRY_DELAY_SECONDS = 0.15
 COMPACT_TOOL_NAMES = frozenset(
@@ -228,6 +228,11 @@ TOOLS = [
             "properties": {"since_event_id": {"type": "integer", "minimum": 0}},
             "additionalProperties": False,
         },
+    ),
+    _tool(
+        "uoc2_close_game_tips",
+        "Dismiss only the non-modal startup guide (game_tips) during your idle hotseat turn. "
+        "Leaves preferences, other dialogs and game state unchanged. See uoc2_status spectator.game_tips_open.",
     ),
     _tool(
         "uoc2_status",
@@ -1005,6 +1010,8 @@ class MCPServer:
                 )
             elif name == "uoc2_execute_plan":
                 data = self._execute_plan(args)
+            elif name == "uoc2_close_game_tips":
+                data = self._rpc_game("close_game_tips", timeout=10)
             elif name == "uoc2_status":
                 data = self._rpc_game("status", timeout=10)
             elif name == "uoc2_launch_game":
